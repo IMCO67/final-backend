@@ -6,6 +6,7 @@ import './config/firebase.js';
 import authRoutes from './routes/authRoutes.js';
 import empleadoRoutes from './routes/empleadoRoutes.js';
 import pedidoRoutes from './routes/pedidoRoutes.js';
+import etiquetaRoutes from './routes/etiquetaRoutes.js';
 
 const app = express();
 
@@ -28,8 +29,8 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/empleados', empleadoRoutes);
 app.use('/api/pedidos', pedidoRoutes);
+app.use('/api/etiquetas', etiquetaRoutes);
 
-// Manejador de errores de subida de archivos (Multer)
 app.use((err, req, res, next) => {
   if (err) {
     return res.status(400).json({ mensaje: err.message });
