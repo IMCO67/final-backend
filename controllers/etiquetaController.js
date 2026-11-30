@@ -1,3 +1,5 @@
+import * as XLSX from 'xlsx';
+import mongoose from 'mongoose';
 import Etiqueta from '../models/Etiqueta.js';
 import Pedido from '../models/Pedido.js';
 import AuditoriaEtiqueta from '../models/AuditoriaEtiqueta.js';
@@ -38,15 +40,27 @@ const obtenerSiguienteIdEtiqueta = async () => {
   return maxActual + 1;
 };
 
+// Verifica si el empleado tiene permiso para modificar/eliminar una etiqueta
+const puedeModificarEtiqueta = (empleado, etiqueta) => {
+  if (empleado.rol === 'Administrador') return true;
+  return (
+    etiqueta.operador.toString() === empleado._id.toString() &&
+    etiqueta.turno === empleado.turno
+  );
+};
+
 // GET /api/etiquetas
 export const obtenerEtiquetas = async (req, res) => {
   try {
-    const { pedido, id_pedido, turno } = req.query;
+    const { pedido, id_pedido, turno, cliente, producto, solo_mias } = req.query;
     const filtro = {};
 
-    if (pedido) filtro.pedido = pedido;
+    if (pedido && mongoose.Types.ObjectId.isValid(pedido)) filtro.pedido = pedido;
     if (id_pedido) filtro.id_pedido = Number(id_pedido);
     if (turno) filtro.turno = turno;
+    if (cliente) filtro.cliente = new RegExp(cliente, 'i');
+    if (producto) filtro.producto = new RegExp(producto, 'i');
+    if (solo_mias === 'true') filtro.operador = req.empleado._id;
 
     const etiquetas = await Etiqueta.find(filtro)
       .populate('operador', 'numero_empleado nombre apellido turno rol')
@@ -79,9 +93,163 @@ export const obtenerAuditoria = async (req, res) => {
   }
 };
 
+// GET /api/etiquetas/reporte-turno (?formato=excel&fecha=YYYY-MM-DD)
+export const obtenerReporteTurno = async (req, res) => {
+  try {
+    const { formato, fecha } = req.query;
+    const filtro = {
+      operador: req.empleado._id,
+      turno: req.empleado.turno
+    };
+
+    if (fecha) {
+      const inicio = new Date(`${fecha}T00:00:00.000Z`);
+      const fin = new Date(`${fecha}T23:59:59.999Z`);
+      if (!Number.isNaN(inicio.getTime())) {
+        filtro.fecha = { $gte: inicio, $lte: fin };
+      }
+    }
+
+    const etiquetas = await Etiqueta.find(filtro)
+      .populate('pedido', 'id_pedido cliente producto cantidad numero_cajas cajas_generadas porcentaje_avance estatus')
+      .sort({ fecha: -1 });
+
+    // Agrupar pedidos únicos trabajados en el turno
+    const pedidosMapa = new Map();
+    let totalPiezas = 0;
+
+    etiquetas.forEach((et) => {
+      totalPiezas += et.piezas;
+      if (et.pedido && !pedidosMapa.has(et.pedido._id.toString())) {
+        pedidosMapa.set(et.pedido._id.toString(), {
+          id_pedido: et.pedido.id_pedido,
+          cliente: et.pedido.cliente,
+          producto: et.pedido.producto,
+          cajas_generadas: et.pedido.cajas_generadas,
+          numero_cajas: et.pedido.numero_cajas,
+          porcentaje_avance: et.pedido.porcentaje_avance,
+          estatus: et.pedido.estatus
+        });
+      }
+    });
+
+    const avancePedidos = Array.from(pedidosMapa.values());
+
+    if (formato === 'excel') {
+      const filasEtiquetas = etiquetas.map((et) => ({
+        'ID Etiqueta': et.id_etiqueta,
+        'ID Pedido': et.id_pedido,
+        Cliente: et.cliente,
+        Producto: et.producto,
+        Caja: et.caja,
+        Piezas: et.piezas,
+        Turno: et.turno,
+        Fecha: new Date(et.fecha).toLocaleString('es-MX')
+      }));
+
+      const filasAvance = avancePedidos.map((p) => ({
+        'ID Pedido': p.id_pedido,
+        Cliente: p.cliente,
+        Producto: p.producto,
+        'Cajas Generadas': p.cajas_generadas,
+        'Total Cajas': p.numero_cajas,
+        'Avance (%)': `${p.porcentaje_avance}%`,
+        Estatus: p.estatus
+      }));
+
+      const wb = XLSX.utils.book_new();
+      const wsEtiquetas = XLSX.utils.json_to_sheet(
+        filasEtiquetas.length ? filasEtiquetas : [{ Mensaje: 'Sin etiquetas en este turno' }]
+      );
+      const wsAvance = XLSX.utils.json_to_sheet(
+        filasAvance.length ? filasAvance : [{ Mensaje: 'Sin pedidos trabajados en este turno' }]
+      );
+
+      XLSX.utils.book_append_sheet(wb, wsEtiquetas, 'Etiquetas del Turno');
+      XLSX.utils.book_append_sheet(wb, wsAvance, 'Avance de Pedidos');
+
+      const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      const nombreArchivo = `reporte_turno_${req.empleado.numero_empleado}_${req.empleado.turno}.xlsx`;
+
+      res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo}"`);
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      return res.send(buffer);
+    }
+
+    res.json({
+      operador: {
+        numero_empleado: req.empleado.numero_empleado,
+        nombre: `${req.empleado.nombre} ${req.empleado.apellido}`,
+        turno: req.empleado.turno
+      },
+      resumen: {
+        total_etiquetas: etiquetas.length,
+        total_piezas: totalPiezas,
+        total_pedidos_trabajados: avancePedidos.length
+      },
+      avance_pedidos: avancePedidos,
+      etiquetas
+    });
+  } catch (error) {
+    res.status(500).json({ mensaje: 'Error al generar reporte de turno', error: error.message });
+  }
+};
+
+// GET /api/etiquetas/exportar (Solo Admin - Descarga Excel)
+export const exportarEtiquetasExcel = async (req, res) => {
+  try {
+    const { turno, id_pedido } = req.query;
+    const filtro = {};
+    if (turno) filtro.turno = turno;
+    if (id_pedido) filtro.id_pedido = Number(id_pedido);
+
+    const etiquetas = await Etiqueta.find(filtro)
+      .populate('operador', 'numero_empleado nombre apellido')
+      .sort({ fecha: -1 });
+
+    const filas = etiquetas.map((et) => ({
+      'ID Etiqueta': et.id_etiqueta,
+      'ID Pedido': et.id_pedido,
+      Cliente: et.cliente,
+      Producto: et.producto,
+      Caja: et.caja,
+      Piezas: et.piezas,
+      Operador: et.operador
+        ? `${et.operador.numero_empleado} - ${et.operador.nombre} ${et.operador.apellido}`
+        : 'N/A',
+      Turno: et.turno,
+      Fecha: new Date(et.fecha).toLocaleString('es-MX')
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(
+      filas.length ? filas : [{ Mensaje: 'No hay etiquetas registradas' }]
+    );
+    XLSX.utils.book_append_sheet(wb, ws, 'Etiquetas');
+
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    res.setHeader('Content-Disposition', 'attachment; filename="etiquetas_bic.xlsx"');
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.send(buffer);
+  } catch (error) {
+    res.status(500).json({ mensaje: 'Error al exportar etiquetas a Excel', error: error.message });
+  }
+};
+
 // GET /api/etiquetas/:id
 export const obtenerEtiquetaPorId = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ mensaje: 'ID de etiqueta inválido' });
+    }
+
     const etiqueta = await Etiqueta.findById(req.params.id)
       .populate('operador', 'numero_empleado nombre apellido turno rol')
       .populate('pedido', 'id_pedido estatus porcentaje_avance numero_cajas cajas_generadas');
@@ -101,7 +269,6 @@ export const crearEtiqueta = async (req, res) => {
   try {
     const { pedidoId, id_pedido, caja, piezas } = req.body;
 
-    // Permite buscar el pedido por _id de Mongo o por su id_pedido numérico
     const pedido = pedidoId
       ? await Pedido.findById(pedidoId)
       : await Pedido.findOne({ id_pedido: Number(id_pedido) });
@@ -117,7 +284,6 @@ export const crearEtiqueta = async (req, res) => {
       return res.status(400).json({ mensaje: 'Este pedido ya tiene todas sus cajas etiquetadas' });
     }
 
-    // Si no se especifica caja, asigna la primera caja disponible (1..numero_cajas)
     let numeroCaja = caja ? Number(caja) : null;
     if (!numeroCaja) {
       for (let i = 1; i <= pedido.numero_cajas; i++) {
@@ -140,7 +306,6 @@ export const crearEtiqueta = async (req, res) => {
       });
     }
 
-    // Calcula piezas por defecto (si es la última caja y hay residuo, asigna el residuo)
     const residuo = pedido.cantidad % pedido.piezas_por_caja;
     const piezasDefault =
       numeroCaja === pedido.numero_cajas && residuo !== 0 ? residuo : pedido.piezas_por_caja;
@@ -186,6 +351,10 @@ export const crearEtiqueta = async (req, res) => {
 // POST /api/etiquetas/:id/reimprimir
 export const reimprimirEtiqueta = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ mensaje: 'ID de etiqueta inválido' });
+    }
+
     const { motivo } = req.body || {};
 
     const etiqueta = await Etiqueta.findById(req.params.id)
@@ -212,27 +381,106 @@ export const reimprimirEtiqueta = async (req, res) => {
   }
 };
 
-// PUT /api/etiquetas/:id (Solo Admin)
+// PUT /api/etiquetas/:id (Admin: cualquiera | Operador: solo las suyas del turno actual)
 export const actualizarEtiqueta = async (req, res) => {
   try {
-    const { piezas, turno, detalles } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ mensaje: 'ID de etiqueta inválido' });
+    }
+
+    const { pedidoId, id_pedido, cliente, producto, piezas, turno, detalles } = req.body;
 
     const etiqueta = await Etiqueta.findById(req.params.id);
     if (!etiqueta) {
       return res.status(404).json({ mensaje: 'Etiqueta no encontrada' });
     }
 
+    if (!puedeModificarEtiqueta(req.empleado, etiqueta)) {
+      return res.status(403).json({
+        mensaje: 'Solo puedes editar etiquetas generadas por ti en tu turno actual'
+      });
+    }
+
     const cambios = [];
+    const pedidoAnteriorId = etiqueta.pedido.toString();
+    let cambioDePedido = false;
+
+    // Si se solicita cambiar de pedido (por pedidoId o id_pedido)
+    if (pedidoId || id_pedido !== undefined) {
+      const nuevoPedido = pedidoId
+        ? await Pedido.findById(pedidoId)
+        : await Pedido.findOne({ id_pedido: Number(id_pedido) });
+
+      if (!nuevoPedido) {
+        return res.status(404).json({ mensaje: 'El nuevo pedido especificado no existe' });
+      }
+
+      if (nuevoPedido._id.toString() !== pedidoAnteriorId) {
+        const etiquetasDestino = await Etiqueta.find({ pedido: nuevoPedido._id }).select('caja');
+        const cajasOcupadas = new Set(etiquetasDestino.map((e) => e.caja));
+
+        if (cajasOcupadas.size >= nuevoPedido.numero_cajas) {
+          return res.status(400).json({
+            mensaje: `El pedido ${nuevoPedido.id_pedido} ya tiene todas sus cajas completas`
+          });
+        }
+
+        // Si el número de caja actual ya está ocupado o excede el total en el nuevo pedido, reasignar
+        if (cajasOcupadas.has(etiqueta.caja) || etiqueta.caja > nuevoPedido.numero_cajas) {
+          for (let i = 1; i <= nuevoPedido.numero_cajas; i++) {
+            if (!cajasOcupadas.has(i)) {
+              cambios.push(`caja: ${etiqueta.caja} -> ${i}`);
+              etiqueta.caja = i;
+              break;
+            }
+          }
+        }
+
+        cambios.push(`pedido: ${etiqueta.id_pedido} -> ${nuevoPedido.id_pedido}`);
+        etiqueta.pedido = nuevoPedido._id;
+        etiqueta.id_pedido = nuevoPedido.id_pedido;
+
+        // Si no se enviaron cliente/producto explícitos, heredar del nuevo pedido
+        if (!cliente && nuevoPedido.cliente !== etiqueta.cliente) {
+          cambios.push(`cliente: ${etiqueta.cliente} -> ${nuevoPedido.cliente}`);
+          etiqueta.cliente = nuevoPedido.cliente;
+        }
+        if (!producto && nuevoPedido.producto !== etiqueta.producto) {
+          cambios.push(`producto: ${etiqueta.producto} -> ${nuevoPedido.producto}`);
+          etiqueta.producto = nuevoPedido.producto;
+        }
+
+        cambioDePedido = true;
+      }
+    }
+
+    if (cliente && cliente.trim() !== etiqueta.cliente) {
+      cambios.push(`cliente: ${etiqueta.cliente} -> ${cliente.trim()}`);
+      etiqueta.cliente = cliente.trim();
+    }
+    if (producto && producto.trim() !== etiqueta.producto) {
+      cambios.push(`producto: ${etiqueta.producto} -> ${producto.trim()}`);
+      etiqueta.producto = producto.trim();
+    }
     if (piezas !== undefined && Number(piezas) !== etiqueta.piezas) {
+      if (Number(piezas) <= 0) {
+        return res.status(400).json({ mensaje: 'Las piezas deben ser mayores a 0' });
+      }
       cambios.push(`piezas: ${etiqueta.piezas} -> ${Number(piezas)}`);
       etiqueta.piezas = Number(piezas);
     }
-    if (turno && turno !== etiqueta.turno) {
+    if (turno && turno !== etiqueta.turno && req.empleado.rol === 'Administrador') {
       cambios.push(`turno: ${etiqueta.turno} -> ${turno}`);
       etiqueta.turno = turno;
     }
 
     await etiqueta.save();
+
+    // Si cambió de pedido, recalcular el avance en ambos pedidos
+    if (cambioDePedido) {
+      await actualizarAvancePedido(pedidoAnteriorId);
+      await actualizarAvancePedido(etiqueta.pedido);
+    }
 
     await AuditoriaEtiqueta.create({
       etiqueta: etiqueta._id,
@@ -251,14 +499,24 @@ export const actualizarEtiqueta = async (req, res) => {
   }
 };
 
-// DELETE /api/etiquetas/:id (Solo Admin)
+// DELETE /api/etiquetas/:id (Admin: cualquiera | Operador: solo las suyas del turno actual)
 export const eliminarEtiqueta = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ mensaje: 'ID de etiqueta inválido' });
+    }
+
     const { motivo } = req.body || {};
 
     const etiqueta = await Etiqueta.findById(req.params.id);
     if (!etiqueta) {
       return res.status(404).json({ mensaje: 'Etiqueta no encontrada' });
+    }
+
+    if (!puedeModificarEtiqueta(req.empleado, etiqueta)) {
+      return res.status(403).json({
+        mensaje: 'Solo puedes eliminar etiquetas generadas por ti en tu turno actual'
+      });
     }
 
     const pedidoId = etiqueta.pedido;

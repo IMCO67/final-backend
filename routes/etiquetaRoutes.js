@@ -2,6 +2,8 @@ import express from 'express';
 import {
   obtenerEtiquetas,
   obtenerAuditoria,
+  obtenerReporteTurno,
+  exportarEtiquetasExcel,
   obtenerEtiquetaPorId,
   crearEtiqueta,
   reimprimirEtiqueta,
@@ -16,10 +18,12 @@ router.use(protegerRuta);
 
 router.get('/', obtenerEtiquetas);
 router.get('/auditoria', soloAdmin, obtenerAuditoria);
+router.get('/reporte-turno', obtenerReporteTurno);
+router.get('/exportar', soloAdmin, exportarEtiquetasExcel);
 router.post('/', crearEtiqueta);
 router.post('/:id/reimprimir', reimprimirEtiqueta);
 router.get('/:id', obtenerEtiquetaPorId);
-router.put('/:id', soloAdmin, actualizarEtiqueta);
-router.delete('/:id', soloAdmin, eliminarEtiqueta);
+router.put('/:id', actualizarEtiqueta);
+router.delete('/:id', eliminarEtiqueta);
 
 export default router;

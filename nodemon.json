@@ -1,0 +1,3 @@
+{
+  "ignore": ["*.xlsx", "*.csv", "*.pdf", "uploads/*"]
+}
