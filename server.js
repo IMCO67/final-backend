@@ -7,6 +7,7 @@ import authRoutes from './routes/authRoutes.js';
 import empleadoRoutes from './routes/empleadoRoutes.js';
 import pedidoRoutes from './routes/pedidoRoutes.js';
 import etiquetaRoutes from './routes/etiquetaRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 
 const app = express();
 
@@ -30,6 +31,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/empleados', empleadoRoutes);
 app.use('/api/pedidos', pedidoRoutes);
 app.use('/api/etiquetas', etiquetaRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 app.use((err, req, res, next) => {
   if (err) {
