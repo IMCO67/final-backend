@@ -4,6 +4,7 @@ import cors from 'cors';
 import connectDB from './config/db.js';
 import './config/firebase.js';
 import authRoutes from './routes/authRoutes.js';
+import empleadoRoutes from './routes/empleadoRoutes.js';
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/empleados', empleadoRoutes);
 
 const PORT = process.env.PORT || 8000;
 
