@@ -44,7 +44,7 @@ const obtenerSiguienteIdEtiqueta = async () => {
 const puedeModificarEtiqueta = (empleado, etiqueta) => {
   if (empleado.rol === 'Administrador') return true;
   return (
-    etiqueta.operador.toString() === empleado._id.toString() &&
+    etiqueta.operador?.toString() === empleado._id.toString() &&
     etiqueta.turno === empleado.turno
   );
 };
@@ -267,7 +267,7 @@ export const obtenerEtiquetaPorId = async (req, res) => {
 // POST /api/etiquetas
 export const crearEtiqueta = async (req, res) => {
   try {
-    const { pedidoId, id_pedido, caja, piezas } = req.body;
+    const { pedidoId, id_pedido, caja } = req.body;
 
     const pedido = pedidoId
       ? await Pedido.findById(pedidoId)
@@ -277,15 +277,15 @@ export const crearEtiqueta = async (req, res) => {
       return res.status(404).json({ mensaje: 'Pedido no encontrado' });
     }
 
-    const etiquetasExistentes = await Etiqueta.find({ pedido: pedido._id }).select('caja');
-    const cajasOcupadas = new Set(etiquetasExistentes.map((e) => e.caja));
+    const etiquetasExistentes = await Etiqueta.find({ pedido: pedido._id }).select('caja piezas');
+    const cajasOcupadas = new Set(etiquetasExistentes.map((e) => Number(e.caja)));
 
     if (cajasOcupadas.size >= pedido.numero_cajas) {
       return res.status(400).json({ mensaje: 'Este pedido ya tiene todas sus cajas etiquetadas' });
     }
 
-    let numeroCaja = caja ? Number(caja) : null;
-    if (!numeroCaja) {
+    let numeroCaja = caja !== undefined && caja !== null && caja !== '' ? Number(caja) : null;
+    if (numeroCaja === null) {
       for (let i = 1; i <= pedido.numero_cajas; i++) {
         if (!cajasOcupadas.has(i)) {
           numeroCaja = i;
@@ -294,7 +294,7 @@ export const crearEtiqueta = async (req, res) => {
       }
     }
 
-    if (numeroCaja < 1 || numeroCaja > pedido.numero_cajas) {
+    if (!Number.isInteger(numeroCaja) || numeroCaja < 1 || numeroCaja > pedido.numero_cajas) {
       return res.status(400).json({
         mensaje: `El número de caja debe estar entre 1 y ${pedido.numero_cajas}`
       });
@@ -306,11 +306,25 @@ export const crearEtiqueta = async (req, res) => {
       });
     }
 
-    const residuo = pedido.cantidad % pedido.piezas_por_caja;
-    const piezasDefault =
-      numeroCaja === pedido.numero_cajas && residuo !== 0 ? residuo : pedido.piezas_por_caja;
+    const piezasPorCaja = Number(pedido.piezas_por_caja);
+    const cantidadPedido = Number(pedido.cantidad);
 
-    const piezasFinales = piezas ? Number(piezas) : piezasDefault;
+    if (!Number.isFinite(piezasPorCaja) || piezasPorCaja <= 0 || !Number.isFinite(cantidadPedido) || cantidadPedido <= 0) {
+      return res.status(400).json({ mensaje: 'El pedido no tiene una cantidad o capacidad de caja válida' });
+    }
+
+    // La cantidad se calcula según el número de caja; el frontend no puede modificarla.
+    const piezasFinales = Math.min(piezasPorCaja, cantidadPedido - ((numeroCaja - 1) * piezasPorCaja));
+
+    if (piezasFinales <= 0) {
+      return res.status(400).json({ mensaje: 'No quedan piezas por asignar a esta caja' });
+    }
+
+    const totalPiezasExistentes = etiquetasExistentes.reduce((total, etiqueta) => total + Number(etiqueta.piezas || 0), 0);
+    if (totalPiezasExistentes + piezasFinales > cantidadPedido) {
+      return res.status(400).json({ mensaje: 'La cantidad de piezas etiquetadas superaría la cantidad total del pedido' });
+    }
+
     const id_etiqueta = await obtenerSiguienteIdEtiqueta();
 
     const nuevaEtiqueta = await Etiqueta.create({
@@ -462,13 +476,37 @@ export const actualizarEtiqueta = async (req, res) => {
       cambios.push(`producto: ${etiqueta.producto} -> ${producto.trim()}`);
       etiqueta.producto = producto.trim();
     }
+
     if (piezas !== undefined && Number(piezas) !== etiqueta.piezas) {
-      if (Number(piezas) <= 0) {
-        return res.status(400).json({ mensaje: 'Las piezas deben ser mayores a 0' });
+      const nuevasPiezas = Number(piezas);
+      const pedidoDeEtiqueta = await Pedido.findById(etiqueta.pedido);
+
+      if (!Number.isInteger(nuevasPiezas) || nuevasPiezas <= 0) {
+        return res.status(400).json({ mensaje: 'Las piezas deben ser un número entero mayor a 0' });
       }
-      cambios.push(`piezas: ${etiqueta.piezas} -> ${Number(piezas)}`);
-      etiqueta.piezas = Number(piezas);
+
+      if (!pedidoDeEtiqueta || nuevasPiezas > Number(pedidoDeEtiqueta.piezas_por_caja)) {
+        return res.status(400).json({ mensaje: 'Las piezas no pueden superar la capacidad por caja' });
+      }
+
+      const otrasEtiquetas = await Etiqueta.find({
+        pedido: etiqueta.pedido,
+        _id: { $ne: etiqueta._id }
+      }).select('piezas');
+
+      const piezasDeOtrasEtiquetas = otrasEtiquetas.reduce(
+        (total, item) => total + Number(item.piezas || 0),
+        0
+      );
+
+      if (piezasDeOtrasEtiquetas + nuevasPiezas > Number(pedidoDeEtiqueta.cantidad)) {
+        return res.status(400).json({ mensaje: 'La cantidad de piezas etiquetadas superaría la cantidad total del pedido' });
+      }
+
+      cambios.push(`piezas: ${etiqueta.piezas} -> ${nuevasPiezas}`);
+      etiqueta.piezas = nuevasPiezas;
     }
+
     if (turno && turno !== etiqueta.turno && req.empleado.rol === 'Administrador') {
       cambios.push(`turno: ${etiqueta.turno} -> ${turno}`);
       etiqueta.turno = turno;
