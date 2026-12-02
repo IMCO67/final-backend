@@ -30,3 +30,13 @@ export const soloAdmin = (req, res, next) => {
   }
   return res.status(403).json({ mensaje: 'Acceso denegado: se requiere rol de Administrador' });
 };
+
+export const soloOperador = (req, res, next) => {
+  if (req.empleado && req.empleado.rol === 'Operador') {
+    return next();
+  }
+
+  return res.status(403).json({
+    mensaje: 'Acceso denegado: se requiere rol de Operador'
+  });
+};
