@@ -52,6 +52,7 @@ Crea un archivo `.env` en la raíz del proyecto con las siguientes variables (es
 PORT=8000
 MONGO_URI=mongodb+srv://<usuario>:<password>@<cluster>.mongodb.net/sistema_bic?retryWrites=true&w=majority
 JWT_SECRET=tu_clave_secreta_segura
+FRONTEND_URL=http://localhost:5173
 ```
 
 Adicionalmente, coloca tu archivo de credenciales de Firebase en la raíz del proyecto con el nombre:

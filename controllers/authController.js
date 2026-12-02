@@ -26,11 +26,16 @@ export const loginCredenciales = async (req, res) => {
     }
 
     const empleado = await Empleado.findOne({ numero_empleado: Number(numero_empleado) });
+
+    console.log('Empleado encontrado:', !!empleado);
+    console.log('Password recibido:', !!password);
+    console.log('Hash almacenado:', empleado?.password?.startsWith('$2'));
     if (!empleado) {
       return res.status(401).json({ mensaje: 'Número de empleado o contraseña incorrectos' });
     }
 
     const passwordValido = await bcrypt.compare(password, empleado.password);
+    console.log('Password válida:', passwordValido);
     if (!passwordValido) {
       return res.status(401).json({ mensaje: 'Número de empleado o contraseña incorrectos' });
     }

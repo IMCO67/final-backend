@@ -1,5 +1,5 @@
-# Imagen ligera oficial de Node.js 20
-FROM node:20-alpine
+# Imagen ligera oficial de Node.js 24
+FROM node:24-alpine
 
 # Directorio de trabajo dentro del contenedor
 WORKDIR /app
@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Instalar solo dependencias de producción (sin nodemon)
-RUN npm ci --omit=dev
+RUN npm install --omit=dev
 
 # Copiar el resto del código del backend
 COPY . .

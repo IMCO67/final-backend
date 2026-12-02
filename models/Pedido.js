@@ -27,7 +27,8 @@ const pedidoSchema = new mongoose.Schema({
   },
   piezas_por_caja: {
     type: Number,
-    default: 50
+    default: 50,
+    min: [1, 'Debe haber al menos una pieza por caja']
   },
   numero_cajas: {
     type: Number,
