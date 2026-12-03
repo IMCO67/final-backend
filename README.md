@@ -2,9 +2,8 @@
 
 API RESTful desarrollada en **Node.js + Express + MongoDB Atlas** que provee autenticación, control de acceso basado en roles, importación masiva de pedidos, generación de etiquetas con prevención de duplicados y bitácora de auditoría persistente.
 
-- **URL Base API (Producción):** [https://hornian-be.jorgeup.fun/api](https://hornian-be.jorgeup.fun/api)
-- **Endpoint de salud (Producción):** [https://hornian-be.jorgeup.fun/api/health](https://hornian-be.jorgeup.fun/api/health)
-- **Aplicación Web (Frontend):** [https://hornian-fe.jorgeup.fun](https://hornian-fe.jorgeup.fun)
+- **Enlace a Backend:** [https://hornian-be.jorgeup.fun](https://hornian-be.jorgeup.fun)
+- **Aplicación Web (Enlace a Frontend):** [https://hornian-fe.jorgeup.fun](https://hornian-fe.jorgeup.fun)
 - **Repositorio Frontend:** `https://github.com/IMCO67/final-frontend`
 
 ---
