@@ -50,17 +50,29 @@ const puedeModificarEtiqueta = (empleado, etiqueta) => {
 };
 
 // GET /api/etiquetas
+
 export const obtenerEtiquetas = async (req, res) => {
   try {
-    const { pedido, id_pedido, turno, cliente, producto, solo_mias } = req.query;
+    const { pedido, id_pedido, turno, cliente, producto } = req.query;
     const filtro = {};
 
-    if (pedido && mongoose.Types.ObjectId.isValid(pedido)) filtro.pedido = pedido;
+    // El operador solamente puede consultar sus etiquetas
+    // del turno al que pertenece.
+    if (req.empleado.rol !== 'Administrador') {
+      filtro.operador = req.empleado._id;
+      filtro.turno = req.empleado.turno;
+    }
+
+    if (pedido && mongoose.Types.ObjectId.isValid(pedido)) {
+      filtro.pedido = pedido;
+    }
+
     if (id_pedido) filtro.id_pedido = Number(id_pedido);
-    if (turno) filtro.turno = turno;
+    if (turno && req.empleado.rol === 'Administrador') {
+      filtro.turno = turno;
+    }
     if (cliente) filtro.cliente = new RegExp(cliente, 'i');
     if (producto) filtro.producto = new RegExp(producto, 'i');
-    if (solo_mias === 'true') filtro.operador = req.empleado._id;
 
     const etiquetas = await Etiqueta.find(filtro)
       .populate('operador', 'numero_empleado nombre apellido turno rol')
@@ -69,7 +81,10 @@ export const obtenerEtiquetas = async (req, res) => {
 
     res.json(etiquetas);
   } catch (error) {
-    res.status(500).json({ mensaje: 'Error al obtener etiquetas', error: error.message });
+    res.status(500).json({
+      mensaje: 'Error al obtener etiquetas',
+      error: error.message
+    });
   }
 };
 
@@ -247,7 +262,9 @@ export const exportarEtiquetasExcel = async (req, res) => {
 export const obtenerEtiquetaPorId = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({ mensaje: 'ID de etiqueta inválido' });
+      return res.status(400).json({
+        mensaje: 'ID de etiqueta inválido'
+      });
     }
 
     const etiqueta = await Etiqueta.findById(req.params.id)
@@ -255,12 +272,23 @@ export const obtenerEtiquetaPorId = async (req, res) => {
       .populate('pedido', 'id_pedido estatus porcentaje_avance numero_cajas cajas_generadas');
 
     if (!etiqueta) {
-      return res.status(404).json({ mensaje: 'Etiqueta no encontrada' });
+      return res.status(404).json({
+        mensaje: 'Etiqueta no encontrada'
+      });
+    }
+
+    if (!puedeModificarEtiqueta(req.empleado, etiqueta)) {
+      return res.status(403).json({
+        mensaje: 'No tienes permiso para consultar esta etiqueta'
+      });
     }
 
     res.json(etiqueta);
   } catch (error) {
-    res.status(500).json({ mensaje: 'Error al obtener la etiqueta', error: error.message });
+    res.status(500).json({
+      mensaje: 'Error al obtener la etiqueta',
+      error: error.message
+    });
   }
 };
 
@@ -366,7 +394,9 @@ export const crearEtiqueta = async (req, res) => {
 export const reimprimirEtiqueta = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({ mensaje: 'ID de etiqueta inválido' });
+      return res.status(400).json({
+        mensaje: 'ID de etiqueta inválido'
+      });
     }
 
     const { motivo } = req.body || {};
@@ -375,7 +405,15 @@ export const reimprimirEtiqueta = async (req, res) => {
       .populate('operador', 'numero_empleado nombre apellido turno rol');
 
     if (!etiqueta) {
-      return res.status(404).json({ mensaje: 'Etiqueta no encontrada' });
+      return res.status(404).json({
+        mensaje: 'Etiqueta no encontrada'
+      });
+    }
+
+    if (!puedeModificarEtiqueta(req.empleado, etiqueta)) {
+      return res.status(403).json({
+        mensaje: 'No tienes permiso para reimprimir esta etiqueta'
+      });
     }
 
     await AuditoriaEtiqueta.create({
@@ -383,7 +421,8 @@ export const reimprimirEtiqueta = async (req, res) => {
       id_etiqueta: etiqueta.id_etiqueta,
       accion: 'reimpresion',
       empleado: req.empleado._id,
-      detalles: motivo?.trim() || `Reimpresión solicitada por ${req.empleado.nombre} ${req.empleado.apellido}`
+      detalles: motivo?.trim() ||
+        `Reimpresión solicitada por ${req.empleado.nombre} ${req.empleado.apellido}`
     });
 
     res.json({
@@ -391,7 +430,10 @@ export const reimprimirEtiqueta = async (req, res) => {
       etiqueta
     });
   } catch (error) {
-    res.status(500).json({ mensaje: 'Error al registrar reimpresión', error: error.message });
+    res.status(500).json({
+      mensaje: 'Error al registrar reimpresión',
+      error: error.message
+    });
   }
 };
 
