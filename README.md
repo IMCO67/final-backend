@@ -1,9 +1,10 @@
 # Sistema BIC — Control de Etiquetas de Producción (Backend API)
 
-API RESTful desarrollada en **Node.js + Express + MongoDB Atlas** que provee autenticación, control de acceso basado en roles, importación masiva de pedidos en Excel, generación de etiquetas con prevención de duplicados y bitácora de auditoría persistente.
+API RESTful desarrollada en **Node.js + Express + MongoDB Atlas** que provee autenticación, control de acceso basado en roles, importación masiva de pedidos, generación de etiquetas con prevención de duplicados y bitácora de auditoría persistente.
 
-- **Endpoint de salud (Producción):** [https://hornian.jorgeup.fun/api/health](https://hornian.jorgeup.fun/api/health)
-- **Aplicación Web (Frontend):** [https://hornian.jorgeup.fun](https://hornian.jorgeup.fun)
+- **URL Base API (Producción):** [https://hornian-be.jorgeup.fun/api](https://hornian-be.jorgeup.fun/api)
+- **Endpoint de salud (Producción):** [https://hornian-be.jorgeup.fun/api/health](https://hornian-be.jorgeup.fun/api/health)
+- **Aplicación Web (Frontend):** [https://hornian-fe.jorgeup.fun](https://hornian-fe.jorgeup.fun)
 - **Repositorio Frontend:** `https://github.com/IMCO67/final-frontend`
 
 ---
@@ -14,7 +15,7 @@ API RESTful desarrollada en **Node.js + Express + MongoDB Atlas** que provee aut
 - **Base de Datos:** MongoDB Atlas (ODM Mongoose)
 - **Seguridad y Autenticación:** JSON Web Tokens (JWT), `bcryptjs` y Firebase Admin SDK (validación de `idToken` de Google)
 - **Procesamiento de Archivos:** Multer + SheetJS (`xlsx`) con límite de carga de 10 MB
-- **Contenerización y Despliegue:** Docker + AWS EC2 + Nginx (proxy inverso hacia puerto 8000) + Cloudflare (SSL/HTTPS)
+- **Contenerización y Despliegue:** Docker + dos instancias AWS EC2 (instancia dedicada para el backend con contenedor `bic-backend` e instancia reutilizada con `jwilder/nginx-proxy` para el frontend) + Cloudflare (SSL/HTTPS)
 
 ---
 
@@ -28,7 +29,7 @@ Todas las rutas protegidas requieren el encabezado `Authorization: Bearer <token
 | **Autenticación** | `POST /api/auth/login`, `POST /api/auth/google`, `GET /api/auth/perfil` | Público / JWT |
 | **Dashboard** | `GET /api/dashboard` | Administrador |
 | **Empleados** | `GET`, `POST`, `PUT`, `DELETE` en `/api/empleados` | Administrador |
-| **Pedidos** | `GET /api/pedidos`, `POST /api/pedidos/importar` (`.xlsx`), `DELETE /api/pedidos/:id` | JWT / Admin |
+| **Pedidos** | `GET /api/pedidos`, `POST /api/pedidos/importar`, `DELETE /api/pedidos/:id` | JWT / Admin |
 | **Etiquetas y Auditoría** | `GET`, `POST`, `PUT`, `DELETE` en `/api/etiquetas`, `POST /api/etiquetas/:id/reimprimir`, `GET /api/etiquetas/auditoria`, `GET /api/etiquetas/reporte-turno`, `GET /api/etiquetas/exportar` | JWT / Admin |
 
 ---
@@ -52,26 +53,5 @@ Todas las rutas protegidas requieren el encabezado `Authorization: Bearer <token
 ### Pasos
 1. Clonar el repositorio:
    ```bash
-   git clone https://github.com/IMCO67/final-backend.git
+   git clone [https://github.com/IMCO67/final-backend.git](https://github.com/IMCO67/final-backend.git)
    cd final-backend
-   ```
-2. Instalar dependencias:
-   ```bash
-   npm install
-   ```
-3. Crear un archivo `.env` en la raíz del proyecto (no incluido en el repositorio por seguridad):
-   ```env
-   PORT=8000
-   MONGO_URI=mongodb+srv://<usuario>:<password>@<cluster>.mongodb.net/<db>
-   JWT_SECRET=tu_clave_secreta_jwt
-   FRONTEND_URL=https://hornian.jorgeup.fun
-   ```
-4. Colocar las credenciales de Firebase Admin (`firebaseServiceAccount.json`) en la ruta configurada (o definir la variable de entorno correspondiente).
-5. Iniciar el servidor:
-   ```bash
-   npm run dev
-   ```
-6. *(Opcional)* Despliegue con Docker:
-   ```bash
-   docker compose up --build -d
-   ```
