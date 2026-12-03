@@ -1,128 +1,77 @@
-# Sistema BIC - Control de Etiquetas y Producción (Backend)
+# Sistema BIC — Control de Etiquetas de Producción (Backend API)
 
-API REST desarrollada con el stack **MERN (Node.js + Express + MongoDB Atlas)** para la gestión de empleados, importación masiva de pedidos, generación y control de etiquetas de producción, bitácora de auditoría y métricas del dashboard para el **Sistema BIC**.
+API RESTful desarrollada en **Node.js + Express + MongoDB Atlas** que provee autenticación, control de acceso basado en roles, importación masiva de pedidos en Excel, generación de etiquetas con prevención de duplicados y bitácora de auditoría persistente.
 
----
-
-## Tecnologías Principales
-
-* **Entorno y Framework:** Node.js 20, Express.js (ES Modules)
-* **Base de Datos:** MongoDB Atlas con Mongoose
-* **Autenticación y Seguridad:** JWT (JSON Web Tokens) + Firebase Admin SDK + `bcryptjs`
-* **Procesamiento de Archivos:** `xlsx` y `multer` (importación de pedidos CSV/Excel y exportación de reportes en Excel)
-* **Contenedorización:** Docker y Docker Compose (imagen base `node:20-alpine`)
+- **Endpoint de salud (Producción):** [https://hornian.jorgeup.fun/api/health](https://hornian.jorgeup.fun/api/health)
+- **Aplicación Web (Frontend):** [https://hornian.jorgeup.fun](https://hornian.jorgeup.fun)
+- **Repositorio Frontend:** `https://github.com/IMCO67/final-frontend`
 
 ---
 
-## Estructura del Proyecto
+## Stack Tecnológico e Infraestructura
 
-```text
-final-backend/
-├── config/               # Conexión a MongoDB Atlas e inicialización de Firebase Admin
-├── controllers/          # Lógica de negocio (auth, empleados, pedidos, etiquetas, dashboard)
-├── middlewares/          # Protección de rutas (JWT/Firebase), roles y carga de archivos
-├── models/               # Esquemas de Mongoose (Empleado, Pedido, Etiqueta, AuditoriaEtiqueta)
-├── routes/               # Definición de endpoints REST
-├── utils/                # Scripts auxiliares (seed inicial)
-├── .dockerignore         # Archivos excluidos de la imagen Docker
-├── .gitignore            # Archivos excluidos de Git (.env, credenciales)
-├── Dockerfile            # Definición de imagen de producción
-├── docker-compose.yml    # Orquestación del contenedor del backend
-├── nodemon.json          # Configuración para entorno de desarrollo
-├── package.json          # Dependencias y scripts
-└── server.js             # Punto de entrada del servidor Express
-```
+- **Runtime y Framework:** Node.js (v24-alpine) + Express.js
+- **Base de Datos:** MongoDB Atlas (ODM Mongoose)
+- **Seguridad y Autenticación:** JSON Web Tokens (JWT), `bcryptjs` y Firebase Admin SDK (validación de `idToken` de Google)
+- **Procesamiento de Archivos:** Multer + SheetJS (`xlsx`) con límite de carga de 10 MB
+- **Contenerización y Despliegue:** Docker + AWS EC2 + Nginx (proxy inverso hacia puerto 8000) + Cloudflare (SSL/HTTPS)
 
 ---
 
-## Requisitos Previos
+## Resumen de Endpoints Principales
 
-* **Node.js** v20 o superior (para ejecución local)
-* **Docker Desktop** o Docker Engine + Docker Compose (para ejecución en contenedor)
-* URI de conexión a **MongoDB Atlas**
-* Archivo de credenciales de servicio de **Firebase Admin SDK** (`firebaseServiceAccount.json`)
+Todas las rutas protegidas requieren el encabezado `Authorization: Bearer <token_jwt>`.
 
----
-
-## Configuración de Variables de Entorno
-
-Crea un archivo `.env` en la raíz del proyecto con las siguientes variables (este archivo está excluido de Git y Docker por seguridad):
-
-```env
-PORT=8000
-MONGO_URI=mongodb+srv://<usuario>:<password>@<cluster>.mongodb.net/sistema_bic?retryWrites=true&w=majority
-JWT_SECRET=tu_clave_secreta_segura
-FRONTEND_URL=http://localhost:5173
-```
-
-Adicionalmente, coloca tu archivo de credenciales de Firebase en la raíz del proyecto con el nombre:
-
-```text
-firebaseServiceAccount.json
-```
+| Módulo | Endpoints | Acceso |
+| :--- | :--- | :--- |
+| **Salud** | `GET /api/health` | Público |
+| **Autenticación** | `POST /api/auth/login`, `POST /api/auth/google`, `GET /api/auth/perfil` | Público / JWT |
+| **Dashboard** | `GET /api/dashboard` | Administrador |
+| **Empleados** | `GET`, `POST`, `PUT`, `DELETE` en `/api/empleados` | Administrador |
+| **Pedidos** | `GET /api/pedidos`, `POST /api/pedidos/importar` (`.xlsx`), `DELETE /api/pedidos/:id` | JWT / Admin |
+| **Etiquetas y Auditoría** | `GET`, `POST`, `PUT`, `DELETE` en `/api/etiquetas`, `POST /api/etiquetas/:id/reimprimir`, `GET /api/etiquetas/auditoria`, `GET /api/etiquetas/reporte-turno`, `GET /api/etiquetas/exportar` | JWT / Admin |
 
 ---
 
-## Ejecución en Desarrollo (Local)
+## Credenciales Semilla (MongoDB Atlas)
 
-1. Clona el repositorio e ingresa a la carpeta del proyecto:
+| Rol | `numero_empleado` | `password` |
+| :--- | :--- | :--- |
+| **Administrador** | `1001` | `admin123` |
+| **Operador** | `2001` | `operador123` |
+
+---
+
+## Instalación y Ejecución Local
+
+### Requisitos previos
+- Node.js v20+ o Docker
+- Cuenta y cadena de conexión de MongoDB Atlas
+- Archivo de credenciales de servicio de Firebase (`firebaseServiceAccount.json`)
+
+### Pasos
+1. Clonar el repositorio:
    ```bash
    git clone https://github.com/IMCO67/final-backend.git
    cd final-backend
    ```
-
-2. Instala las dependencias:
+2. Instalar dependencias:
    ```bash
    npm install
    ```
-
-3. Inicia el servidor en modo desarrollo (con recarga automática mediante `nodemon`):
+3. Crear un archivo `.env` en la raíz del proyecto (no incluido en el repositorio por seguridad):
+   ```env
+   PORT=8000
+   MONGO_URI=mongodb+srv://<usuario>:<password>@<cluster>.mongodb.net/<db>
+   JWT_SECRET=tu_clave_secreta_jwt
+   FRONTEND_URL=https://hornian.jorgeup.fun
+   ```
+4. Colocar las credenciales de Firebase Admin (`firebaseServiceAccount.json`) en la ruta configurada (o definir la variable de entorno correspondiente).
+5. Iniciar el servidor:
    ```bash
    npm run dev
    ```
-
-4. Verifica que el servidor responde correctamente abriendo o consultando:
-   ```text
-   GET http://localhost:8000/api/health
-   ```
-
----
-
-## Ejecución con Docker (Producción / AWS)
-
-1. Asegúrate de tener el motor de Docker encendido, tu archivo `.env` configurado y `firebaseServiceAccount.json` en la raíz del proyecto.
-
-2. Construye la imagen y levanta el contenedor en segundo plano:
+6. *(Opcional)* Despliegue con Docker:
    ```bash
    docker compose up --build -d
    ```
-
-3. Revisa los logs del contenedor para confirmar la conexión a MongoDB Atlas y Firebase:
-   ```bash
-   docker compose logs backend
-   ```
-
-4. Verifica el estado del servicio:
-   ```bash
-   curl http://localhost:8000/api/health
-   ```
-
-5. Para detener y eliminar el contenedor:
-   ```bash
-   docker compose down
-   ```
-
----
-
-## Módulos Principales de la API
-
-Todas las rutas protegidas requieren el encabezado `Authorization: Bearer <token>`.
-
-| Módulo | Prefijo | Funcionalidades clave |
-| :--- | :--- | :--- |
-| **Salud** | `/api/health` | Verificación de estado del servidor. |
-| **Autenticación** | `/api/auth` | Inicio de sesión (JWT / Firebase) y perfil del usuario autenticado. |
-| **Empleados** | `/api/empleados` | CRUD de empleados con control de roles (`Administrador` / `Operador`) y turnos. |
-| **Pedidos** | `/api/pedidos` | Gestión de pedidos e importación masiva desde archivos Excel (`.xlsx`) o `.csv`. |
-| **Etiquetas** | `/api/etiquetas` | Generación, edición/eliminación por rol y turno, reimpresión, bitácora de auditoría, reporte de turno (JSON/Excel) y exportación general a Excel. |
-| **Dashboard** | `/api/dashboard` | Indicadores automáticos (KPIs) de producción y avance de pedidos. |
